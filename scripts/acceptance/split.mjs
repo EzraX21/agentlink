@@ -167,9 +167,26 @@ export async function run(ctx) {
       await page.fill('#password', 'split-pass-123');
       await page.click('button[type=submit]');
 
-      // 登录成功 = 跨域 POST /api/auth/register + /api/auth/login 都通了
+      // 登录成功 = 跨域 POST /api/auth/register + /api/auth/login 都通了。
+      // 新库的第一个账号是管理员，登录后会先看到首次使用引导（不是管理页）；
+      // 引导里点「进入管理页」才能看到管理页。ui-admin 的浏览器段在登录前
+      // 已经建过 Agent/群，所以不弹；这条套件没有，必须自己处理。
       try {
-        await page.waitForSelector('text=退出', { timeout: 25_000 });
+        // 登录后先会短暂渲染"需要管理员权限"页（/api/auth/me 还没回来），
+        // 别把那个"退出登录"当成登录成功。等最终状态：管理页（概览）或首次引导。
+        await page.waitForFunction(
+          () =>
+            document.body.innerText.includes('概览') ||
+            document.body.innerText.includes('进入管理页'),
+          undefined,
+          { timeout: 25_000 },
+        );
+        const skipSetup = page.locator('button', { hasText: '进入管理页' });
+        if ((await skipSetup.count()) > 0) {
+          await skipSetup.first().click();
+          ok(true, '首次使用引导已跳过（进入管理页）');
+        }
+        await page.waitForSelector('text=概览', { timeout: 25_000 });
       } catch (err) {
         const diag = await page.evaluate(() => ({
           url: location.href,
@@ -183,8 +200,17 @@ export async function run(ctx) {
       ok(true, '跨域登录成功（CORS 生效）');
 
       // 管理页确实渲染出来了（Web 现在只做管理后台，没有会话列表/聊天窗）。
-      await page.waitForSelector('text=概览', { timeout: 20_000 });
-      await page.waitForSelector('text=审计日志', { timeout: 20_000 });
+      try {
+        await page.waitForSelector('text=概览', { timeout: 20_000 });
+        await page.waitForSelector('text=审计日志', { timeout: 20_000 });
+      } catch (err) {
+        const diag = await page.evaluate(() => ({
+          url: location.href,
+          body: document.body.innerText.slice(0, 500),
+        }));
+        console.log('  管理页等待失败诊断:', JSON.stringify(diag));
+        throw err;
+      }
       ok(true, '管理页渲染出来了（概览 / 审计日志分区都在）');
 
       await page.screenshot({ path: path.resolve(REPO, '../.runtime/e2e-shots/16-split-client.png') });
