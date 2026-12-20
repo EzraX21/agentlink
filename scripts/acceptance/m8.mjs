@@ -60,6 +60,9 @@ export async function run(ctx) {
   );
   await new Promise((r) => setTimeout(r, 50));
   const tMid = Date.now();
+  // 时间过滤是严格大于/小于（毫秒）。bob 的消息若恰好落在 tMid 同一毫秒，
+  // after=tMid 会把它滤掉 —— CI 上偶发过，这里先等过一个毫秒刻度再发。
+  await new Promise((r) => setTimeout(r, 5));
 
   expectOk(
     await b.request('message.send', {
